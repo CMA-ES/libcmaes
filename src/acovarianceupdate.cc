@@ -24,6 +24,14 @@
 
 namespace libcmaes
 {
+  namespace
+  {
+    void mirror_lower(dMat &matrix)
+    {
+      for (Eigen::Index j = 1; j < matrix.cols(); ++j)
+        matrix.col(j).head(j) = matrix.row(j).head(j).transpose();
+    }
+  }
 
   template <class TGenoPheno>
   void ACovarianceUpdate::update(const CMAParameters<TGenoPheno> &parameters,
@@ -33,16 +41,27 @@ namespace libcmaes
     // compute mean, Eq. (2)
     dVec xmean = dVec::Zero(parameters._dim);
     for (int i=0;i<parameters._mu;i++)
-      xmean += parameters._weights[i] * (solutions._candidates.at(i).get_x_dvec() - solutions._xmean);
+      xmean += parameters._weights[i] * (solutions._candidates.at(i).get_x_dvec_ref() - solutions._xmean);
     xmean *= parameters._cm;
     xmean += solutions._xmean;
   
-     // reusable variables.
-    dVec diffxmean = 1.0/(solutions._sigma*parameters._cm) * (xmean-solutions._xmean); // (m^{t+1}-m^t)/(c_m*sigma^t)
-    if (solutions._updated_eigen && !parameters._sep)
-      solutions._csqinv = esolver._eigenSolver.operatorInverseSqrt();
-    else if (parameters._sep)
+    const double inv_sigma = 1.0 / solutions._sigma;
+    const dVec diffxmean = (inv_sigma / parameters._cm) * (xmean - solutions._xmean);
+    const auto &eigen = esolver._eigenSolver;
+    dVec inverse_roots;
+    if (parameters._sep)
       solutions._sepcsqinv = solutions._sepcov.cwiseInverse().cwiseSqrt();
+    else
+      {
+        inverse_roots = eigen.eigenvalues().cwiseSqrt().cwiseInverse();
+        if (solutions._updated_eigen)
+          {
+            const dMat factor = eigen.eigenvectors() * inverse_roots.cwiseSqrt().asDiagonal();
+            solutions._csqinv.setZero(parameters._dim, parameters._dim);
+            solutions._csqinv.selfadjointView<Eigen::Lower>().rankUpdate(factor);
+            mirror_lower(solutions._csqinv);
+          }
+      }
     
     // update psigma, Eq. (3)
     if (!parameters._sep)
@@ -58,57 +77,60 @@ namespace libcmaes
     if (norm_ps < val_for_hsig)
       solutions._hsig = 1; //TODO: simplify equation instead.
     solutions._pc = (1.0-parameters._cc) * solutions._pc + solutions._hsig * parameters._fact_pc * diffxmean;
-    dMat spc;
-    if (!parameters._sep)
-      spc = solutions._pc * solutions._pc.transpose();
-    else spc = solutions._pc.cwiseProduct(solutions._pc);
     
-    // Cmu+, Eq. (6)
-    dMat cmuplus;
+    const double minus_limit = parameters._alphaminusmin * (1.0 - parameters._cmu) * (1.0 - parameters._lambdamintarget);
+    const double minus_rate = (1.0 - parameters._cmu) * parameters._alphacov / 8.0
+      * (parameters._muw / (pow(parameters._dim + 2.0, 1.5) + 2.0 * parameters._muw));
     if (!parameters._sep)
-      cmuplus = dMat::Zero(parameters._dim,parameters._dim);
-    else cmuplus = dMat::Zero(parameters._dim,1);
-    for (int i=0;i<parameters._mu;i++)
       {
-	dVec difftmp = solutions._candidates.at(i).get_x_dvec() - solutions._xmean;
-	if (!parameters._sep)
-	  cmuplus += parameters._weights[i] * (difftmp*difftmp.transpose());
-	else cmuplus += parameters._weights[i] * (difftmp.cwiseProduct(difftmp));
-      }
-    cmuplus *= 1.0/(solutions._sigma*solutions._sigma);
+        const dVec weight_roots = inv_sigma * parameters._weights.cwiseSqrt();
+        dMat negative(parameters._dim, parameters._mu);
+        for (int i = 0; i < parameters._mu; ++i)
+          negative.col(i) = weight_roots[i] * (solutions._candidates.at(parameters._lambda - i - 1).get_x_dvec_ref()
+                                               - solutions._xmean);
         
-    // Cmu-, Eq. (7)
-    dMat cmuminus;
-    if (!parameters._sep)
-      cmuminus = dMat::Zero(parameters._dim,parameters._dim);
-    else cmuminus = dMat::Zero(parameters._dim,1);
-    for (int i=0;i<parameters._mu;i++)
-      {
-	dVec ytmp = solutions._candidates.at(parameters._lambda-i-1).get_x_dvec()-solutions._xmean;
-	//dVec yl = (solutions._csqinv * (solutions._candidates.at(parameters._lambda-parameters._mu+i)._x-solutions._xmean)).norm() / (solutions._csqinv * ytmp).norm() * ytmp * 1.0/solutions._sigma;
-	dVec yl = ytmp * 1.0/solutions._sigma; // NH says this is a good enough value.
-	if (!parameters._sep)
-	  cmuminus += parameters._weights[i] * yl*yl.transpose();
-	else cmuminus += parameters._weights[i] * yl.cwiseProduct(yl);
-      }
+        // Whitening in the covariance eigenbasis preserves the Gram spectrum.
+        dMat projected = eigen.eigenvectors().transpose() * negative;
+        projected.array().colwise() *= inverse_roots.array();
+        const Eigen::Index gram_dim = std::min(projected.rows(), projected.cols());
+        dMat gram = dMat::Zero(gram_dim, gram_dim);
+        if (projected.cols() <= projected.rows())
+          gram.selfadjointView<Eigen::Lower>().rankUpdate(projected.transpose());
+        else
+          gram.selfadjointView<Eigen::Lower>().rankUpdate(projected);
+        const Eigen::SelfAdjointEigenSolver<dMat> solver(gram, Eigen::EigenvaluesOnly);
+        const double cminus = std::min(minus_limit / solver.eigenvalues().maxCoeff(), minus_rate);
     
-    // covariance update, Eq. (8)
-    dMat cminusdenom;
-    if (!parameters._sep)
-      cminusdenom = solutions._csqinv*cmuminus*solutions._csqinv;
-    else cminusdenom = solutions._sepcsqinv.cwiseProduct(cmuminus.cwiseProduct(solutions._sepcsqinv));
-    double cminustmp = parameters._lambdamintarget;
-    if (!parameters._sep)
-      {
-	Eigen::SelfAdjointEigenSolver<dMat> tmpesolve(cminusdenom); // XXX: computing eigenvalues, could be avoid with an upper bound.
-	cminustmp = tmpesolve.eigenvalues().maxCoeff();
+        dMat positive(parameters._dim, parameters._mu + 1);
+        const double plus_scale = std::sqrt(parameters._cmu + cminus * (1.0 - parameters._alphaminusold));
+        for (int i = 0; i < parameters._mu; ++i)
+          positive.col(i) = (plus_scale * weight_roots[i]) * (solutions._candidates.at(i).get_x_dvec_ref() - solutions._xmean);
+        positive.col(parameters._mu) = std::sqrt(parameters._c1) * solutions._pc;
+
+        solutions._cov.triangularView<Eigen::Lower>() *= 1.0 - parameters._c1 - parameters._cmu + cminus * parameters._alphaminusold;
+        auto covariance = solutions._cov.selfadjointView<Eigen::Lower>();
+        covariance.rankUpdate(positive);
+        covariance.rankUpdate(negative, -cminus);
+        mirror_lower(solutions._cov);
       }
-    else cminustmp = cminusdenom.maxCoeff();
-    double cminusmin = parameters._alphaminusmin * (1.0-parameters._cmu)*(1.0-parameters._lambdamintarget) / cminustmp;
-    double cminus = std::min(cminusmin,(1-parameters._cmu)*parameters._alphacov/8.0*(parameters._muw/(pow(parameters._dim+2.0,1.5)+2.0*parameters._muw)));
-    if (!parameters._sep)
-      solutions._cov = (1-parameters._c1-parameters._cmu + cminus*parameters._alphaminusold)*solutions._cov + parameters._c1*spc + (parameters._cmu + cminus * (1.0-parameters._alphaminusold))*cmuplus - cminus * cmuminus;
-    else solutions._sepcov = (1-parameters._c1-parameters._cmu + cminus*parameters._alphaminusold)*solutions._sepcov + parameters._c1*spc + (parameters._cmu + cminus * (1.0-parameters._alphaminusold))*cmuplus - cminus * cmuminus;
+    else
+      {
+        dVec cmuplus = dVec::Zero(parameters._dim);
+        dVec cmuminus = dVec::Zero(parameters._dim);
+        for (int i = 0; i < parameters._mu; ++i)
+          {
+            const dVec plus = solutions._candidates.at(i).get_x_dvec_ref() - solutions._xmean;
+            const dVec minus = inv_sigma * (solutions._candidates.at(parameters._lambda - i - 1).get_x_dvec_ref() - solutions._xmean);
+            cmuplus.array() += parameters._weights[i] * plus.array().square();
+            cmuminus.array() += parameters._weights[i] * minus.array().square();
+          }
+        cmuplus *= inv_sigma * inv_sigma;
+        const double cminus = std::min(minus_limit /
+          (solutions._sepcsqinv.array().square() * cmuminus.array()).maxCoeff(), minus_rate);
+        solutions._sepcov = (1.0 - parameters._c1 - parameters._cmu + cminus * parameters._alphaminusold) * solutions._sepcov
+          + parameters._c1 * solutions._pc.array().square().matrix()
+          + (parameters._cmu + cminus * (1.0 - parameters._alphaminusold)) * cmuplus - cminus * cmuminus;
+      }
     
     // sigma update, Eq. (9)
     if (parameters._tpa < 2)

@@ -166,7 +166,7 @@ public:
 	}
       else
 	{
-	  _eigenSolver = SelfAdjointEigenSolver<Matrix<Scalar,Dynamic,Dynamic> >(_covar);
+	  _eigenSolver.compute(_covar);
 	  _transform = _eigenSolver.eigenvectors()*_eigenSolver.eigenvalues().cwiseMax(0).cwiseSqrt().asDiagonal();
 	}
     }
