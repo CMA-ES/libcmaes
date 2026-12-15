@@ -8,5 +8,6 @@ Description: libcmaes is a multithreaded C++11 library for high performance blac
 URL: https://github.com/beniz/libcmaes
 Version: @VERSION@
 Requires: eigen3
+@LIBCMAES_MKL_PKGCONFIG_REQUIREMENT@
 Libs: -L@libdir@ -lcmaes
 Cflags: -I@includedir@/libcmaes -fPIC -std=c++11 -fopenmp

@@ -193,8 +193,30 @@ namespace libcmaes
       }
   }
 
-  void CMASolutions::update_eigenv(const dVec &eigenvalues,
-				   const dMat &eigenvectors)
+  dMat CMASolutions::csqinv() const
+  {
+    if (!has_lazy_csqinv()) return _csqinv;
+    const dMat factor = _leigenvectors * _leigenvalues.array().sqrt().inverse().sqrt().matrix().asDiagonal();
+    auto root = dMat::Zero(factor.rows(), factor.rows()).eval();
+    root.selfadjointView<Eigen::Lower>().rankUpdate(factor);
+    for (Eigen::Index j = 1; j < root.cols(); ++j)
+      root.col(j).head(j) = root.row(j).head(j).transpose();
+    return root;
+  }
+
+  const dMat &CMASolutions::materialize_csqinv()
+  {
+    if (has_lazy_csqinv()) _csqinv = csqinv();
+    return _csqinv;
+  }
+
+  void CMASolutions::update_eigenv(const dVec &eigenvalues, const dMat &eigenvectors)
+  {
+    materialize_csqinv();
+    store_eigenv(eigenvalues, eigenvectors);
+  }
+
+  void CMASolutions::store_eigenv(const dVec &eigenvalues, const dMat &eigenvectors)
   {
     _max_eigenv = eigenvalues.maxCoeff();
     _min_eigenv = eigenvalues.minCoeff();
@@ -209,7 +231,7 @@ namespace libcmaes
     //_leigenvalues.setZero(); // beware.
     //_leigenvectors.setZero();
     //_cov /= 1e-3;//_sigma;
-    _cov = dMat::Identity(_csqinv.rows(),_csqinv.cols());
+    _cov = dMat::Identity(_csqinv.rows(),_csqinv.rows());
     //std::cout << "cov: " << _cov << std::endl;
     _niter = 0;
     _nevals = 0;
@@ -228,6 +250,7 @@ namespace libcmaes
   
   void CMASolutions::reset_as_fixed(const int &k)
   {
+    materialize_csqinv();
     removeRow(_cov,k);
     removeColumn(_cov,k);
     removeRow(_csqinv,k);

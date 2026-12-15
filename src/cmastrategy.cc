@@ -24,10 +24,14 @@
 #include <libcmaes/cmastrategy.h>
 #include <libcmaes/opti_err.h>
 #include <libcmaes/llogging.h>
+#ifdef LIBCMAES_USE_MKL_DSYEVD
+#include "mkl_syevd.h"
+#endif
 #include <iostream>
 #include <chrono>
 #include <ctime>
 #include <iomanip>
+#include <type_traits>
 
 namespace libcmaes
 {
@@ -160,7 +164,11 @@ namespace libcmaes
 	    || eostrat<TGenoPheno>::_niter - eostrat<TGenoPheno>::_solutions._eigeniter > eostrat<TGenoPheno>::_parameters._lazy_value)
 	  {
 	    eostrat<TGenoPheno>::_solutions._eigeniter = eostrat<TGenoPheno>::_niter;
+#ifdef LIBCMAES_USE_MKL_DSYEVD
+            _esolver.setCovarWithSolver(eostrat<TGenoPheno>::_solutions._cov, detail::compute_sampling_eigensystem);
+#else
 	    _esolver.setCovar(eostrat<TGenoPheno>::_solutions._cov);
+#endif
 	    eostrat<TGenoPheno>::_solutions._updated_eigen = true;
 	  }
       }
@@ -300,8 +308,11 @@ namespace libcmaes
 
     // other stuff.
     if (!eostrat<TGenoPheno>::_parameters._sep && !eostrat<TGenoPheno>::_parameters._vd)
-      eostrat<TGenoPheno>::_solutions.update_eigenv(_esolver._eigenSolver.eigenvalues(),
-						    _esolver._eigenSolver.eigenvectors());
+      {
+        if (!std::is_same<TCovarianceUpdate, ACovarianceUpdate>::value)
+          eostrat<TGenoPheno>::_solutions.update_eigenv(_esolver._eigenSolver.eigenvalues(),
+            _esolver._eigenSolver.eigenvectors());
+      }
     else eostrat<TGenoPheno>::_solutions.update_eigenv(eostrat<TGenoPheno>::_solutions._sepcov,
 						       dMat::Constant(eostrat<TGenoPheno>::_parameters._dim,1,1.0));
 #ifdef HAVE_DEBUG

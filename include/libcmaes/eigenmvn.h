@@ -141,7 +141,14 @@ public:
     void setMean(const Matrix<Scalar,Dynamic,1>& mean) { _mean = mean; }
     void setCovar(const Matrix<Scalar,Dynamic,Dynamic>& covar)
     {
-      _covar = covar;
+      setCovarWithSolver(covar, [](SelfAdjointEigenSolver<Matrix<Scalar,Dynamic,Dynamic>> &solver,
+                         const Matrix<Scalar,Dynamic,Dynamic> &matrix) { solver.compute(matrix); });
+    }
+
+    template<typename Compute>
+    void setCovarWithSolver(const Matrix<Scalar,Dynamic,Dynamic>& covar, Compute compute)
+    {
+      _covar.resize(covar.rows(), 0);
       
       // Assuming that we'll be using this repeatedly,
       // compute the transformation matrix that will
@@ -149,7 +156,7 @@ public:
       
       if (_use_cholesky)
 	{
-	  Eigen::LLT<Eigen::Matrix<Scalar,Dynamic,Dynamic> > cholSolver(_covar);
+	  Eigen::LLT<Eigen::Matrix<Scalar,Dynamic,Dynamic> > cholSolver(covar);
 	  // We can only use the cholesky decomposition if 
 	  // the covariance matrix is symmetric, pos-definite.
 	  // But a covariance matrix might be pos-semi-definite.
@@ -166,7 +173,7 @@ public:
 	}
       else
 	{
-	  _eigenSolver.compute(_covar);
+	  compute(_eigenSolver, covar);
 	  _transform = _eigenSolver.eigenvectors()*_eigenSolver.eigenvalues().cwiseMax(0).cwiseSqrt().asDiagonal();
 	}
     }

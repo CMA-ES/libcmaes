@@ -56,17 +56,18 @@ namespace libcmaes
         inverse_roots = eigen.eigenvalues().cwiseSqrt().cwiseInverse();
         if (solutions._updated_eigen)
           {
-            const dMat factor = eigen.eigenvectors() * inverse_roots.cwiseSqrt().asDiagonal();
-            solutions._csqinv.setZero(parameters._dim, parameters._dim);
-            solutions._csqinv.selfadjointView<Eigen::Lower>().rankUpdate(factor);
-            mirror_lower(solutions._csqinv);
+            solutions.store_eigenv(eigen.eigenvalues(), eigen.eigenvectors());
+            solutions._csqinv.resize(parameters._dim, 0);
           }
       }
     
     // update psigma, Eq. (3)
     if (!parameters._sep)
-      solutions._psigma = (1.0-parameters._csigma)*solutions._psigma
-	+ parameters._fact_ps * solutions._csqinv * diffxmean;
+      {
+        const dVec projected = eigen.eigenvectors().transpose() * diffxmean;
+        solutions._psigma = (1.0 - parameters._csigma) * solutions._psigma
+          + parameters._fact_ps * eigen.eigenvectors() * inverse_roots.cwiseProduct(projected);
+      }
     else solutions._psigma = (1.0-parameters._csigma)*solutions._psigma
 	   + parameters._fact_ps * solutions._sepcsqinv.cwiseProduct(diffxmean);
     double norm_ps = solutions._psigma.norm();
