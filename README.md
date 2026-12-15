@@ -69,6 +69,13 @@ make -j2
 make install
 ```
 
+Sampling uses Eigen by default. Enable oneMKL `DSYEVD` with
+`-DLIBCMAES_USE_MKL_DSYEVD=ON` and, if needed, `-DMKL_DIR=/path/to/oneMKL/lib/cmake/mkl`.
+Choose `-DMKL_INTERFACE=lp64` (default) or `-DMKL_INTERFACE=ilp64`.
+Linux shared builds link oneMKL privately by default, so other libraries
+such as PETSc can use a different BLAS integer width. Use `-DMKL_LINK=dynamic`
+only when BLAS users in the process agree on the ABI. Set `MKL_NUM_THREADS` at runtime.
+
 ### Run examples
 ```
 cd tests

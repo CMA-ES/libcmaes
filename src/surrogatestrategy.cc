@@ -23,6 +23,7 @@
 #include <libcmaes/ipopcmastrategy.h>
 #include <libcmaes/bipopcmastrategy.h>
 #include <unordered_set>
+#include <type_traits>
 
 namespace libcmaes
 {
@@ -138,7 +139,7 @@ namespace libcmaes
 	  {
 	    if (!eostrat<TGenoPheno>::_parameters.is_sep() && !eostrat<TGenoPheno>::_parameters.is_vd())
 	      this->set_test_error(this->compute_error(eostrat<TGenoPheno>::_solutions._candidates,
-						       eostrat<TGenoPheno>::_solutions._csqinv));
+						       eostrat<TGenoPheno>::_solutions.materialize_csqinv()));
 	    else this->set_test_error(this->compute_error(eostrat<TGenoPheno>::_solutions._candidates,
 							  eostrat<TGenoPheno>::_solutions._sepcsqinv));
 	    if (this->_auto_nsteps)
@@ -161,7 +162,7 @@ namespace libcmaes
 	    eostrat<TGenoPheno>::_solutions.get_candidate(r).set_x(candidates.col(r));
 	    if (!eostrat<TGenoPheno>::_parameters.is_sep() && !eostrat<TGenoPheno>::_parameters.is_vd())
 	      this->predict(eostrat<TGenoPheno>::_solutions.candidates(),
-			    eostrat<TGenoPheno>::_solutions.csqinv());
+			    eostrat<TGenoPheno>::_solutions.materialize_csqinv());
 	    else this->predict(eostrat<TGenoPheno>::_solutions.candidates(),
 			       eostrat<TGenoPheno>::_solutions.sepcsqinv());
 	  }
@@ -177,7 +178,7 @@ namespace libcmaes
     if (do_train())
       {
 	this->train(this->_tset,
-		    eostrat<TGenoPheno>::_solutions._csqinv);
+		    eostrat<TGenoPheno>::_solutions.materialize_csqinv());
       }
   }
   
@@ -259,7 +260,7 @@ namespace libcmaes
 	  {
 	    if (!eostrat<TGenoPheno>::_parameters.is_sep() && !eostrat<TGenoPheno>::_parameters.is_vd())
 	      this->set_test_error(this->compute_error(eostrat<TGenoPheno>::_solutions.candidates(),
-						       eostrat<TGenoPheno>::_solutions._csqinv));
+						       eostrat<TGenoPheno>::_solutions.materialize_csqinv()));
 	    else this->set_test_error(this->compute_error(eostrat<TGenoPheno>::_solutions.candidates(),
 							  eostrat<TGenoPheno>::_solutions._sepcsqinv));
 	  }
@@ -285,8 +286,11 @@ namespace libcmaes
     
     // other stuff.
     if (!eostrat<TGenoPheno>::_parameters.is_sep() && !eostrat<TGenoPheno>::_parameters.is_vd())
-      eostrat<TGenoPheno>::_solutions.update_eigenv(this->_esolver._eigenSolver.eigenvalues(),
-						    this->_esolver._eigenSolver.eigenvectors());
+      {
+        if (!std::is_same<TCovarianceUpdate, ACovarianceUpdate>::value)
+          eostrat<TGenoPheno>::_solutions.update_eigenv(this->_esolver._eigenSolver.eigenvalues(),
+            this->_esolver._eigenSolver.eigenvectors());
+      }
     else eostrat<TGenoPheno>::_solutions.update_eigenv(eostrat<TGenoPheno>::_solutions._sepcov,
 						       dMat::Constant(eostrat<TGenoPheno>::_parameters._dim,1,1.0));
     
@@ -295,8 +299,8 @@ namespace libcmaes
       {
 	if (!eostrat<TGenoPheno>::_parameters.is_sep() && !eostrat<TGenoPheno>::_parameters.is_vd())
 	  {
-	    this->train(this->_tset,eostrat<TGenoPheno>::_solutions._csqinv);
-	    this->set_train_error(this->compute_error(this->_tset,eostrat<TGenoPheno>::_solutions._csqinv));
+	    this->train(this->_tset,eostrat<TGenoPheno>::_solutions.materialize_csqinv());
+	    this->set_train_error(this->compute_error(this->_tset,eostrat<TGenoPheno>::_solutions.materialize_csqinv()));
 	  }
 	else 
 	  {
@@ -324,7 +328,7 @@ namespace libcmaes
 	eostrat<TGenoPheno>::_solutions._candidates.push_back(Candidate(0.0,candidates.col(r)));
       }
     if (!eostrat<TGenoPheno>::_parameters.is_sep() && !eostrat<TGenoPheno>::_parameters.is_vd())
-      this->predict(eostrat<TGenoPheno>::_solutions._candidates,eostrat<TGenoPheno>::_solutions._csqinv);
+      this->predict(eostrat<TGenoPheno>::_solutions._candidates,eostrat<TGenoPheno>::_solutions.materialize_csqinv());
     else this->predict(eostrat<TGenoPheno>::_solutions._candidates,eostrat<TGenoPheno>::_solutions._sepcsqinv);
     eostrat<TGenoPheno>::_solutions.sort_candidates();
 
@@ -398,7 +402,7 @@ namespace libcmaes
     
     // test error.
     if (!eostrat<TGenoPheno>::_parameters.is_sep() && !eostrat<TGenoPheno>::_parameters.is_vd())
-      this->set_test_error(this->compute_error(test_set,eostrat<TGenoPheno>::_solutions._csqinv));
+      this->set_test_error(this->compute_error(test_set,eostrat<TGenoPheno>::_solutions.materialize_csqinv()));
     else this->set_test_error(this->compute_error(test_set,eostrat<TGenoPheno>::_solutions._sepcsqinv));
     
     // set candidate set.

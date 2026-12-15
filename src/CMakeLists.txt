@@ -59,6 +59,14 @@ target_include_directories (
 
 target_link_libraries (cmaes PUBLIC Eigen3::Eigen)
 
+if (LIBCMAES_USE_MKL_DSYEVD)
+  target_link_libraries (cmaes PRIVATE MKL::MKL)
+  set_property (SOURCE cmastrategy.cc APPEND PROPERTY COMPILE_DEFINITIONS LIBCMAES_USE_MKL_DSYEVD)
+  if (LIBCMAES_BUILD_SHARED_LIBS AND MKL_LINK STREQUAL "static" AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_link_options (cmaes PRIVATE "LINKER:--exclude-libs,ALL")
+  endif ()
+endif ()
+
 if (LIBCMAES_USE_OPENMP)
   target_link_libraries (cmaes PUBLIC OpenMP::OpenMP_CXX)
 endif ()

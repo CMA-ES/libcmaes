@@ -270,10 +270,7 @@ namespace libcmaes
      * \brief returns inverse root square of covariance matrix
      * @return square root of error covariance matrix
      */
-    inline dMat csqinv() const
-    {
-      return _csqinv;
-    }
+    dMat csqinv() const;
 
     /**
      * \brief returns inverse root square of separable covariance diagonal matrix, only applicable to sep-CMA-ES algorithms.
@@ -484,8 +481,12 @@ namespace libcmaes
 			const TGenoPheno &gp=TGenoPheno()) const;
 
   private:
+    void store_eigenv(const dVec &eigenvalues, const dMat &eigenvectors);
+    const dMat &materialize_csqinv();
+    bool has_lazy_csqinv() const { return _csqinv.rows() && !_csqinv.cols(); }
+
     dMat _cov; /**< covariance matrix. */
-    dMat _csqinv; /** inverse root square of covariance matrix. */
+    dMat _csqinv; /** An n×0 matrix marks an inverse root stored as an eigensystem. */
     dMat _sepcov;
     dMat _sepcsqinv;
     dVec _xmean; /**< distribution mean. */

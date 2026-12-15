@@ -49,6 +49,11 @@ namespace libcmaes
     :_fvalue(fvalue),_x(x)
     {}
 
+  Candidate(const Candidate &) = default;
+  Candidate &operator=(const Candidate &) = default;
+  Candidate(Candidate &&) = default;
+  Candidate &operator=(Candidate &&) = default;
+
   ~Candidate() {}
 
   /**
